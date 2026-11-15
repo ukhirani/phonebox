@@ -56,6 +56,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<ControlDeck>());
 builder.Services.AddSingleton<PushStore>();
 builder.Services.AddSingleton<CommandRunner>();
 builder.Services.AddSingleton<ApprovalStore>();
+builder.Services.AddSingleton<ClaudeFinishes>();
 builder.Services.AddSingleton<HomeAssistant>();
 AddMonitor<SystemMonitor>(builder.Services);
 AddMonitor<MediaMonitor>(builder.Services);
@@ -78,7 +79,13 @@ builder.Services.AddHostedService<Tray>();
 
 var app = builder.Build();
 
-app.MapGet("/api/controls/state", async (ControlDeck deck, CancellationToken ct) => Results.Json(await deck.Snapshot(ct)));
+#if WINDOWS
+// Dominant wallpaper colour: the panel and settings page derive their M3 palette from it when no art is playing.
+app.MapGet("/api/wallpaper-color", () => Results.Json(new { color = PhoneBox.Agent.Wallpaper.SeedColor() }));
+#else
+app.MapGet("/api/wallpaper-color", () => Results.Json(new { color = (string?)null }));
+#endif
+app.MapGet("/api/controls/state",async (ControlDeck deck, CancellationToken ct) => Results.Json(await deck.Snapshot(ct)));
 app.MapPost("/api/controls/command/{kind}", async (string kind, string? id, string? op, int? value, bool? muted,
     string? lease, ControlDeck deck, CancellationToken ct) => Results.Json(await deck.Act(kind, id, op, value, muted, lease, ct)));
 app.MapGet("/api/controls/listen", async (HttpResponse response, ControlDeck deck, CancellationToken ct) => await deck.Listen(response, ct));
@@ -252,9 +259,10 @@ app.MapGet("/panel/{*file}", (string? file, HttpRequest req) =>
     if (string.IsNullOrEmpty(file) && !req.Path.Value!.EndsWith('/')) return Results.Redirect("/panel/" + req.QueryString);
     file = string.IsNullOrEmpty(file) ? "index.html" : file;
     // index.html, main.js, style.css… and the widget modules in widgets/
-    if (!System.Text.RegularExpressions.Regex.IsMatch(file, @"^(widgets/)?[A-Za-z0-9_.-]+$") || file.Contains("..")) return Results.NotFound();
+    if (!System.Text.RegularExpressions.Regex.IsMatch(file, @"^((widgets|fonts)/)?[A-Za-z0-9_.-]+$") || file.Contains("..")) return Results.NotFound();
     var type = Path.GetExtension(file) switch
     {
+        ".woff2" => "font/woff2",
         ".html" => "text/html; charset=utf-8",
         ".js" => "text/javascript; charset=utf-8",
         ".css" => "text/css; charset=utf-8",
@@ -500,13 +508,26 @@ app.MapPost(ClaudeHook.Endpoint, async (HttpRequest req, ConfigStore cfg, Approv
     var output = await ClaudeHook.HandleAsync(input, cfg, approvals, sessions, req.HttpContext.RequestAborted);
     return output is null ? Results.Text("") : Results.Json(output);
 });
+// Claude Code Stop hook (local only): answers at once; the finish card follows once the session is really idle.
+app.MapPost(ClaudeHook.StopEndpoint, async (HttpRequest req, ClaudeFinishes finishes) =>
+{
+    try { finishes.Track((await JsonDocument.ParseAsync(req.Body)).RootElement.Clone()); } catch (JsonException) { }
+    return Results.Text("");
+});
 app.MapGet("/api/claude/hook", () => Results.Json(new { installed = ClaudeHook.Installed(), path = ClaudeHook.SettingsPath }));
 app.MapPost("/api/claude/hook", (ConfigStore cfg) => ClaudeHook.Configure(true, Port, cfg.Get().Claude.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
 app.MapDelete("/api/claude/hook", (ConfigStore cfg) => ClaudeHook.Configure(false, Port, cfg.Get().Claude.TimeoutSec) is { } err ? Results.BadRequest(new { error = err }) : Results.Ok());
 
 // Permission prompts waiting for the phone (posted by the Claude Code hook, see ClaudeHook.cs).
 app.MapGet("/api/approvals", (ApprovalStore a) => Results.Json(new { items = a.Snapshot() }));
-app.MapPost("/api/approvals/{id}", (string id, string decision, ApprovalStore a) => a.Decide(id, decision) ? Results.Ok() : Results.NotFound());
+app.MapPost("/api/approvals/{id}", (string id, string decision, string? answers, ApprovalStore a) =>
+{
+    // "answer" carries ?answers={"question": "label"} (in the query: the phone's proxy cannot forward bodies)
+    JsonElement? parsed = null;
+    if (answers is not null)
+        try { parsed = JsonDocument.Parse(answers).RootElement.Clone(); } catch (JsonException) { return Results.BadRequest(); }
+    return a.Decide(id, decision, parsed) ? Results.Ok() : Results.NotFound();
+});
 
 // Output of a command widget (the command itself stays here).
 app.MapGet("/api/widget/{page}/{widget}", (string page, string widget, bool? force, CommandRunner runner) =>

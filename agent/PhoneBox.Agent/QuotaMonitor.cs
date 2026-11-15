@@ -220,10 +220,11 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
             var expires = o.TryGetProperty("expiresAt", out var e) && e.TryGetInt64(out var ms) ? ms : 0;
 
             if (string.IsNullOrEmpty(token)) { _claude = Keep(plan, "Not signed in to Claude Code"); return false; }
-            if (expires > 0 && expires < DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+            if (expires > 0 && expires < DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 60_000)
             {
-                _claude = Keep(plan, "Token expired; it will refresh when Claude Code runs");
-                return false;
+                // Claude desktop sessions never refresh this file (only the claude CLI does), so refresh it here
+                token = await RefreshClaudeToken(path, json, o, ct);
+                if (token is null) { _claude = Keep(plan, "Login expired; run claude once in a terminal"); return false; }
             }
 
             using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.anthropic.com/api/oauth/usage");
@@ -280,6 +281,43 @@ public sealed partial class QuotaMonitor(ConfigStore config, ILogger<QuotaMonito
     private QuotaProvider Keep(string plan, string error) =>
         _claude is { Limits.Count: > 0 } prev ? prev with { Plan = plan, Error = error }
             : new QuotaProvider("claude", "Claude", plan, [], null, null, error);
+
+    /// <summary>
+    /// Refreshes Claude Code's OAuth login the way the CLI does and writes the new tokens back to .credentials.json,
+    /// so Claude Code keeps working with the rotated refresh token. Returns the new access token, or null.
+    /// </summary>
+    private async Task<string?> RefreshClaudeToken(string path, string json, JsonElement oauth, CancellationToken ct)
+    {
+        var refresh = Str(oauth, "refreshToken");
+        if (string.IsNullOrEmpty(refresh)) return null;
+        var scopes = oauth.TryGetProperty("scopes", out var sc) && sc.ValueKind == JsonValueKind.Array
+            ? string.Join(' ', sc.EnumerateArray().Select(s => s.GetString())) : "user:inference user:profile";
+        var body = JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token", ["refresh_token"] = refresh,
+            ["client_id"] = "9d1c250a-e61b-44d9-88ed-5944d1962f5e", ["scope"] = scopes,
+        });
+        using var res = await _http.PostAsync("https://platform.claude.com/v1/oauth/token",
+            new StringContent(body, Encoding.UTF8, "application/json"), ct);
+        if (!res.IsSuccessStatusCode) { log.LogInformation("claude token refresh: HTTP {Code}", (int)res.StatusCode); return null; }
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
+        var r = doc.RootElement;
+        var access = Str(r, "access_token");
+        if (string.IsNullOrEmpty(access)) return null;
+
+        // ponytail: no lock shared with Claude Code; if it rewrote the file meanwhile, its tokens win and ours are dropped
+        if (await File.ReadAllTextAsync(path, ct) != json) return access;
+        var root = System.Text.Json.Nodes.JsonNode.Parse(json)!;
+        var o = root["claudeAiOauth"]!;
+        o["accessToken"] = access;
+        o["refreshToken"] = Str(r, "refresh_token") ?? refresh;
+        o["expiresAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)((Num(r, "expires_in") ?? 3600) * 1000);
+        var tmp = path + ".phonebox.tmp";
+        await File.WriteAllTextAsync(tmp, root.ToJsonString(), ct);
+        File.Move(tmp, path, overwrite: true);
+        log.LogInformation("claude token refreshed");
+        return access;
+    }
 
     private static List<QuotaLimit> ParseClaudeLimits(JsonElement root)
     {

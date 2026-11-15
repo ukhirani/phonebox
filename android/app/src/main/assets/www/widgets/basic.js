@@ -559,6 +559,14 @@ W.quotas = {
 
 W.codexbar = W.quotas;
 
+/** Start of Claude's current 5-hour window (from the quota reset time), or 5 hours ago when quota data is missing. */
+function windowStart() {
+  const five = quotaProviders().find((p) => p.id === 'claude')?.limits?.find((l) => l.windowSec === 18000);
+  let reset = five?.resetsAt;
+  if (reset && reset < 1e12) reset *= 1000;
+  return reset && reset > Date.now() ? reset - 18_000_000 : Date.now() - 18_000_000;
+}
+
 W.sessions = {
   needs: ['work', 'tick'],
   create(box) {
@@ -605,15 +613,18 @@ W.sessions = {
     };
     return {
       update() {
-        const sessions = D.work?.sessions;
-        if (!sessions) return;
+        const all = D.work?.sessions;
+        if (!all) return;
+        // only this 5-hour quota window: idle sessions from earlier windows are history, not something to act on
+        const start = windowStart();
+        const sessions = all.filter((s) => s.status !== 'idle' || (s.since || 0) >= start);
         const counts = { waiting: 0, busy: 0, shell: 0, idle: 0 };
         sessions.forEach((s) => (counts[s.status] = (counts[s.status] || 0) + 1));
         sum.textContent = [
           counts.busy + counts.shell ? `${counts.busy + counts.shell} working` : '',
           counts.waiting ? `${counts.waiting} waiting` : '',
           counts.idle ? `${counts.idle} idle` : '',
-        ].filter(Boolean).join(' · ') || 'No open sessions';
+        ].filter(Boolean).join(' · ') || 'None this window';
         const sorted = [...sessions].sort((a, b) => (S_ORDER[a.status] ?? 9) - (S_ORDER[b.status] ?? 9) || b.since - a.since);
         const rows = sorted.length ? sorted.map((s) => {
           const row = h('button', 'sess ' + s.status,
@@ -623,7 +634,7 @@ W.sessions = {
           row.type = 'button';
           row.addEventListener('click', () => openDetails(s));
           return row;
-        }) : [h('div', 'empty', 'No Claude Code / Codex sessions open')];
+        }) : [h('div', 'empty', 'No sessions in this 5-hour window')];
         list.replaceChildren(...rows);
       },
     };

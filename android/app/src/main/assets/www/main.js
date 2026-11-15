@@ -204,10 +204,7 @@ export function chart(canvas, series, opts = {}) {
     g.lineTo(w, hh);
     g.lineTo(x0, hh);
     g.closePath();
-    const grad = g.createLinearGradient(0, 0, 0, hh);
-    grad.addColorStop(0, s.color + '55');
-    grad.addColorStop(1, s.color + '00');
-    g.fillStyle = grad;
+    g.fillStyle = s.color + '26'; // flat tonal fill (M3: no gradients)
     g.fill();
   }
 }
@@ -522,7 +519,8 @@ export let workLoaded = false;
 export function notifyTransitions(sessions) {
   for (const s of sessions) {
     const before = prevStatus.get(s.id);
-    if (workLoaded && before && before !== s.status) {
+    // Claude Code has its own full-screen cards (prompts, questions, finishes); toasts are for the other tools
+    if (workLoaded && before && before !== s.status && !(s.tool === 'claude' && cfg.claude?.phoneApprovals !== false)) {
       if (s.status === 'waiting') {
         buzz('0,90,90,90,90,160');
         toast(s.waitingFor || 'needs input', 'err', s.name);
@@ -739,9 +737,13 @@ export function handleNotify(d) {
   if (d.page != null) requestPage({ page: d.page, name: d.title || null, countdown: d.countdown });
 }
 
-// ---------------------------------------------------------------- permission prompts (Claude Code hook → phone)
+// ---------------------------------------------------------------- Claude Code needs you (hook → phone)
+// Permission prompts get Allow / Deny; questions are answered here, one question per step ("Other" types free text).
+// ✕ only hides the card: Claude Code then asks on the PC as usual. Several prompts stack, oldest first.
 export let approvals = [];
 export let approvalShown = null;
+const OTHER = '\u0000other';
+let qa = null; // { id, step, picks: [Set of labels], other: [text] } for the question on screen
 
 export async function loadApprovals() {
   if (PREVIEW) return; // permission prompts are answered on the phone, not in the preview
@@ -749,62 +751,153 @@ export async function loadApprovals() {
   renderApproval();
 }
 
+const spanOf = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${pad(s % 60)}s` : `${Math.floor(s / 3600)}h ${pad(Math.floor(s / 60) % 60)}m`; };
+const qList = (a) => (Array.isArray(a?.questions) ? a.questions : []);
+const CC_BTNS = ['apAllow', 'apDeny', 'ccNext', 'ccBack'];
+
 export function renderApproval() {
   const a = approvals[0];
   const box = $('approval');
-  if (!a) { box.hidden = true; approvalShown = null; return; }
+  if (!a) { box.hidden = true; approvalShown = null; qa = null; return; }
   if (approvalShown !== a.id) {
     approvalShown = a.id;
     lastTouch = Date.now();
     if (nightOn) { wakeUntil = Date.now() + 60_000; setNight(false); }
     buzz('0,120,80,120,80,240');
-    $('apAllow').disabled = $('apDeny').disabled = $('apSkip').disabled = false;
+    qa = qList(a).length ? { id: a.id, step: 0, picks: qList(a).map(() => new Set()), other: qList(a).map(() => '') } : null;
+    $('ccCard').classList.remove('in'); void $('ccCard').offsetWidth; $('ccCard').classList.add('in');
   }
-  // A question from Claude is answered at the PC (the terminal shows it); the phone only tells you it is waiting.
+  for (const b of CC_BTNS) $(b).disabled = false;
+  $('ccSession').textContent = a.project || a.session || 'Claude Code';
+  $('ccChips').replaceChildren(...[a.branch && `⎇ ${a.branch}`, a.model && a.model.replace(/^claude-/, ''), a.source !== 'Claude Code' && a.source]
+    .filter(Boolean).map((t) => h('span', 'cn-chip', t)));
+  $('ccCount').textContent = approvals.length > 1 ? `1 of ${approvals.length}` : '';
+  $('ccStack').dataset.n = Math.min(approvals.length - 1, 2);
+  $('ccLast').textContent = a.lastMessage || '';
+  $('ccCtx').hidden = !a.lastMessage;
   const asking = a.kind === 'question';
+  $('ccCard').classList.toggle('ask', asking);
   $('apAllow').hidden = $('apDeny').hidden = asking;
-  $('apSkip').hidden = !asking;
-  $('apSource').textContent = a.source || 'Claude Code';
-  $('apProject').textContent = a.project || a.session || '';
-  $('apCount').textContent = approvals.length > 1 ? `1 of ${approvals.length}` : '';
-  $('apTool').textContent = a.tool;
-  $('apDesc').textContent = a.description || '';
-  $('apDetail').textContent = a.detail || '';
-  $('apDetail').hidden = !a.detail;
+  if (asking && qa) renderQuestion(a);
+  else {
+    // a question the phone cannot answer: say who needs you, nothing more
+    $('ccBack').hidden = $('ccNext').hidden = $('ccOpts').hidden = $('ccOther').hidden = true;
+    $('ccKicker').textContent = asking ? 'Needs you on the PC' : 'Permission';
+    $('ccTitle').textContent = asking ? `${a.project || 'A session'} is waiting for you` : a.tool;
+    $('ccDesc').textContent = asking ? 'Answer it in Claude on your PC.' : a.description || '';
+    $('ccCode').textContent = asking ? '' : a.detail || '';
+    $('ccCode').hidden = asking || !a.detail;
+  }
+  $('ccDesc').hidden = !$('ccDesc').textContent;
   box.hidden = false;
   tickApproval();
 }
 
+function renderQuestion(a) {
+  const qs = qList(a), q = qs[qa.step], picks = qa.picks[qa.step];
+  const multi = !!q.multiSelect;
+  $('ccKicker').textContent = qs.length > 1 ? `Question ${qa.step + 1} of ${qs.length}${q.header ? ' · ' + q.header : ''}` : q.header || 'Question';
+  $('ccTitle').textContent = q.question || '';
+  $('ccDesc').textContent = multi ? 'Pick any that apply' : '';
+  $('ccDesc').hidden = !multi;
+  $('ccCode').hidden = true;
+  const opts = [...(q.options || []).map((o) => ({ key: o.label, label: o.label, description: o.description })),
+    { key: OTHER, label: 'Other', description: 'Type your own answer' }];
+  $('ccOpts').hidden = false;
+  $('ccOpts').replaceChildren(...opts.map((o) => {
+    const on = picks.has(o.key);
+    const el = h('button', 'cn-opt' + (on ? ' on' : '') + (multi ? ' multi' : ''), h('i', 'cn-mark'),
+      h('span', 'cn-opt-t', h('b', '', o.label), o.description ? h('small', '', o.description) : null));
+    el.setAttribute('role', 'option');
+    el.setAttribute('aria-selected', on);
+    el.addEventListener('click', () => {
+      haptic();
+      if (!multi) picks.clear();
+      if (multi && picks.has(o.key)) picks.delete(o.key); else picks.add(o.key);
+      renderQuestion(a);
+      if (o.key === OTHER && picks.has(OTHER)) setTimeout(() => $('ccOther').focus(), 50);
+    });
+    return el;
+  }));
+  $('ccOther').hidden = !picks.has(OTHER);
+  $('ccOther').value = qa.other[qa.step];
+  $('ccBack').hidden = qa.step === 0;
+  $('ccNext').hidden = false;
+  $('ccNext').textContent = qa.step === qs.length - 1 ? 'Send' : 'Next';
+  $('ccNext').disabled = !answerOf(qa.step);
+}
+
+/** The answer for question i as Claude Code takes it: labels joined with ", ", "Other" as the typed text. */
+function answerOf(i) {
+  return [...qa.picks[i]].map((k) => (k === OTHER ? qa.other[i].trim() : k)).filter(Boolean).join(', ');
+}
+
+$('ccOther').addEventListener('input', (e) => { if (!qa) return; qa.other[qa.step] = e.target.value; $('ccNext').disabled = !answerOf(qa.step); });
+$('ccOther').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('ccNext').disabled) $('ccNext').click(); });
+$('ccBack').addEventListener('click', () => { if (!qa) return; haptic(); qa.step--; renderQuestion(approvals[0]); });
+$('ccNext').addEventListener('click', () => {
+  const a = approvals[0], qs = qList(a);
+  if (!qa || !a) return;
+  if (qa.step < qs.length - 1) { haptic(); qa.step++; renderQuestion(a); return; }
+  decide('answer', Object.fromEntries(qs.map((q, i) => [q.question, answerOf(i)])));
+});
+
 export function tickApproval() {
   const a = approvals[0];
   if (!a || $('approval').hidden) return;
-  const left = a.expiresAt - Date.now();
-  $('apTime').textContent = a.kind === 'question' ? 'Answer it in the terminal on your PC'
-    : left > 0 ? `otherwise asked in the terminal in ${fmtTime(left)}` : 'asking in the terminal…';
-  if (left < -3000) { approvals.shift(); renderApproval(); }
+  $('ccWait').textContent = `Waiting ${spanOf(Date.now() - a.createdAt)}`;
+  if (a.expiresAt - Date.now() < -3000) { approvals.shift(); renderApproval(); }
 }
 setInterval(tickApproval, 1000);
 
-export async function decide(decision) {
+export async function decide(decision, answers) {
   const a = approvals[0];
   if (!a) return;
   haptic();
-  $('apAllow').disabled = $('apDeny').disabled = $('apSkip').disabled = true;
+  for (const b of CC_BTNS) $(b).disabled = true;
   try {
-    await api(`/approvals/${encodeURIComponent(a.id)}?decision=${decision}`, 'POST', 4000);
-    if (decision === 'skip') toast('The question is waiting in the terminal', 'warn');
-    else toast(`${decision === 'allow' ? 'Allowed' : 'Denied'}: ${a.tool}`, decision === 'allow' ? 'ok' : 'err');
-  } catch (_) { toast('Already answered in the terminal', 'warn'); }
+    // in the query: the phone's native proxy cannot forward request bodies
+    await api(`/approvals/${encodeURIComponent(a.id)}?decision=${decision}${answers ? '&answers=' + encodeURIComponent(JSON.stringify(answers)) : ''}`, 'POST', 4000);
+    if (decision === 'skip') toast('Waiting for you on the PC', 'warn');
+    else toast(decision === 'answer' ? 'Answer sent' : `${decision === 'allow' ? 'Allowed' : 'Denied'}: ${a.tool}`, decision === 'deny' ? 'err' : 'ok');
+  } catch (_) { toast('Already answered on the PC', 'warn'); }
   approvals = approvals.filter((x) => x.id !== a.id);
   renderApproval();
 }
 $('apAllow').addEventListener('click', () => decide('allow'));
 $('apDeny').addEventListener('click', () => decide('deny'));
-$('apSkip').addEventListener('click', () => decide('skip'));
+$('ccClose').addEventListener('click', () => decide('skip'));
+
+// ---------------------------------------------------------------- Claude Code finished (Stop hook → phone, 10 s)
+let finishTimer = 0;
+export function showFinish(d) {
+  if (!d || PREVIEW) return;
+  buzz('0,70,110,70');
+  if (nightOn) { wakeUntil = Date.now() + 15_000; setNight(false); }
+  $('fcTitle').textContent = d.next ? 'Done. One thing for you' : 'Done';
+  $('fcSession').textContent = d.session || d.project || '';
+  $('fcSum').textContent = d.summary || '';
+  $('fcSum').hidden = !d.summary;
+  $('fcNext').textContent = d.next || '';
+  $('fcNextBox').hidden = !d.next;
+  const tok = d.tokens > 0 ? (d.tokens >= 1000 ? `${(d.tokens / 1000).toFixed(d.tokens >= 1e5 ? 0 : 1)}k tokens` : `${d.tokens} tokens`) : null;
+  $('fcMeta').replaceChildren(...[d.durationMs > 0 && spanOf(d.durationMs), tok, d.quota, d.branch && `⎇ ${d.branch}`]
+    .filter(Boolean).map((t) => h('span', 'cn-chip', t)));
+  const box = $('finish');
+  box.classList.toggle('has-next', !!d.next);
+  box.hidden = false;
+  box.classList.remove('in'); void box.offsetWidth; box.classList.add('in');
+  clearTimeout(finishTimer);
+  finishTimer = setTimeout(hideFinish, 10_000);
+}
+function hideFinish() { clearTimeout(finishTimer); $('finish').hidden = true; }
+$('fcClose').addEventListener('click', hideFinish);
+$('finish').addEventListener('click', (e) => { if (e.target === $('finish')) hideFinish(); });
 
 export function handleEvent(e) {
   if (PREVIEW && (e.kind === 'goto' || e.kind === 'back' || e.kind === 'reload')) return; // the editor picks the page
   if (e.kind === 'approval' || e.kind === 'approval-done') loadApprovals();
+  else if (e.kind === 'claude-finish') showFinish(e.data);
   else if (e.kind === 'notify' && e.data) handleNotify(e.data);
   else if (e.kind === 'goto' && e.data) requestPage(e.data);
   else if (e.kind === 'back' && e.data) requestBack(e.data.rule);

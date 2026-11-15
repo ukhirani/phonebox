@@ -1,0 +1,46 @@
+/* Material 3 Expressive — shared foundation (fonts, color roles, shape, type, motion).
+   Loaded by the phone panel and the agent's settings page. */
+@font-face { font-family: "Google Sans"; font-weight: 400; font-display: swap; src: url(fonts/GoogleSans-400.woff2) format("woff2"); }
+@font-face { font-family: "Google Sans"; font-weight: 500; font-display: swap; src: url(fonts/GoogleSans-500.woff2) format("woff2"); }
+@font-face { font-family: "Google Sans"; font-weight: 600; font-display: swap; src: url(fonts/GoogleSans-600.woff2) format("woff2"); }
+@font-face { font-family: "Google Sans"; font-weight: 700; font-display: swap; src: url(fonts/GoogleSans-700.woff2) format("woff2"); }
+
+:root {
+  --md-font: "Google Sans", system-ui, sans-serif;
+  --md-font-mono: "Google Sans Code", "Cascadia Mono", Consolas, monospace;
+
+  /* shape scale (expressive adds xl-increased / xxl) */
+  --md-r-xs: 4px; --md-r-s: 8px; --md-r-m: 12px; --md-r-l: 16px; --md-r-lg: 20px;
+  --md-r-xl: 28px; --md-r-xxl: 36px; --md-r-full: 999px;
+
+  /* motion: springs overshoot for spatial, damp for effects */
+  --md-spring-fast: cubic-bezier(.42, 1.67, .21, .90);
+  --md-spring: cubic-bezier(.38, 1.21, .22, 1.00);
+  --md-spring-slow: cubic-bezier(.39, 1.29, .35, .98);
+  --md-effects: cubic-bezier(.31, .94, .34, 1.00);
+  --md-t-fast: 220ms; --md-t: 380ms; --md-t-slow: 600ms;
+
+  /* type scale; emphasized variants are weight 600-700 */
+  --md-display: 700 44px/52px var(--md-font);
+  --md-headline: 600 28px/36px var(--md-font);
+  --md-title-l: 600 22px/28px var(--md-font);
+  --md-title-m: 600 16px/24px var(--md-font);
+  --md-body: 400 14px/20px var(--md-font);
+  --md-label: 500 12px/16px var(--md-font);
+}
+
+/* Dark scheme (default) */
+:root {
+  --md-primary: #5cdbc4; --md-on-primary: #003730;
+  --md-primary-container: #005046; --md-on-primary-container: #7ff8e0;
+  --md-secondary: #b1ccc7; --md-on-secondary: #1c3531;
+  --md-secondary-container: #324b47; --md-on-secondary-container: #cce8e3;
+  --md-tertiary: #adcae6; --md-tertiary-container: #2d4961; --md-on-tertiary-container: #cbe5ff;
+  --md-error: #ffb4ab; --md-error-container: #93000a; --md-on-error-container: #ffdad6;
+  --md-surface: #0e1513; --md-surface-low: #161d1b; --md-surface-container: #1a211f;
+  --md-surface-high: #252b2a; --md-surface-highest: #303634;
+  --md-on-surface: #dde4e1; --md-on-surface-variant: #bec9c5;
+  --md-outline: #899390; --md-outline-variant: #3f4946;
+  --md-ok: #7fdc9c; --md-warn: #ffc857;
+  color-scheme: dark;
+}

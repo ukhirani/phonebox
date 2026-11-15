@@ -7,7 +7,8 @@ namespace PhoneBox.Agent;
 /// <param name="Detail">What it wants to do: the command, the file path, the URL…</param>
 /// <param name="Kind">"permission" (Allow / Deny) or "question" (Claude is asking something; it is answered in the terminal).</param>
 public sealed record Approval(string Id, string Source, string Session, string Project, string Tool, string Detail,
-    string? Description, long CreatedAt, long ExpiresAt, string Kind = "permission");
+    string? Description, long CreatedAt, long ExpiresAt, string Kind = "permission",
+    string? Branch = null, string? Model = null, string? LastMessage = null, JsonElement? Questions = null);
 
 /// <summary>
 /// Permission prompts waiting for an answer from the phone. A Claude Code hook posts the request and waits; the
@@ -18,6 +19,7 @@ public sealed class ApprovalStore(PushStore events, ILogger<ApprovalStore> log)
 {
     private sealed record Pending(Approval Approval, TaskCompletionSource<string?> Decision);
     private readonly ConcurrentDictionary<string, Pending> _pending = new();
+    private readonly ConcurrentDictionary<string, JsonElement> _answers = new();
 
     /// <summary>When the phone last polled the agent; approvals are only offered to a phone that is actually there.</summary>
     public static long PhoneLastSeen;
@@ -49,12 +51,21 @@ public sealed class ApprovalStore(PushStore events, ILogger<ApprovalStore> log)
         }
     }
 
-    public bool Decide(string id, string decision)
+    /// <param name="answers">For "answer": {question text: chosen label(s), comma separated}.</param>
+    public bool Decide(string id, string decision, JsonElement? answers = null)
     {
-        if (decision is not ("allow" or "deny" or "skip") || !_pending.TryGetValue(id, out var p)) return false;
+        if (decision is not ("allow" or "deny" or "skip" or "answer") || !_pending.TryGetValue(id, out var p)) return false;
+        if (decision == "answer")
+        {
+            if (answers is not { ValueKind: JsonValueKind.Object } ans || p.Approval.Kind != "question") return false;
+            _answers[id] = ans.Clone();
+        }
         log.LogInformation("approval {Id}: {Decision} from the phone", id, decision);
         return p.Decision.TrySetResult(decision);
     }
+
+    /// <summary>The answers posted with an "answer" decision (once).</summary>
+    public JsonElement? TakeAnswers(string id) => _answers.TryRemove(id, out var a) ? a : null;
 
     public static string NewId() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(6)).ToLowerInvariant();
 }

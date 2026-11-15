@@ -49,8 +49,8 @@ body::before {
   position: fixed;
   inset: 0;
   background:
-    radial-gradient(60% 80% at 78% 30%, rgba(var(--ambient), 0.16), transparent 70%),
-    radial-gradient(50% 60% at 10% 100%, rgba(var(--ambient), 0.06), transparent 70%);
+    linear-gradient(transparent,transparent),
+    linear-gradient(transparent,transparent);
   transition: background 1.2s ease;
   pointer-events: none;
 }
@@ -252,7 +252,7 @@ body.night #navCard, body.night #navChip { display: none; }
   position: relative; flex: 0 0 auto;
   height: min(58cqh, 34cqw); max-height: 100%; aspect-ratio: 1;
   border-radius: clamp(8px, 6cqh, 18px); overflow: hidden;
-  background: linear-gradient(135deg, rgba(var(--ambient), .35), rgba(255, 255, 255, .04));
+  background: linear-gradient(transparent,transparent);
   box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
 }
 .art-wrap img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .5s; }
@@ -351,7 +351,7 @@ body.offline .offline-msg { display: flex; }
 .q-card {
   position: relative; display: flex; flex-direction: column; padding: 10px 14px; min-width: 0; overflow: hidden;
   border: 1px solid var(--line); border-radius: 18px;
-  background: radial-gradient(90% 70% at 50% 0%, color-mix(in srgb, var(--q) 13%, transparent), transparent 70%), var(--card);
+  background: linear-gradient(transparent,transparent), var(--card);
 }
 .q-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .q-logo { font-size: 17px; color: var(--q); line-height: 1; align-self: center; }
@@ -491,7 +491,7 @@ body.offline .offline-msg { display: flex; }
   position: relative; min-width: 0; min-height: 0; width: 100%; height: 100%;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
   border-radius: 16px;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--k) 22%, transparent), rgba(255, 255, 255, .03));
+  background: linear-gradient(transparent,transparent);
   border: 1px solid color-mix(in srgb, var(--k) 35%, transparent);
   transition: transform .1s, filter .2s; overflow: hidden;
 }
@@ -554,7 +554,7 @@ body.offline .offline-msg { display: flex; }
 /* ---------- note, label ---------- */
 .w-note {
   border-radius: 14px; padding: clamp(8px, 7cqmin, 16px);
-  background: linear-gradient(160deg, color-mix(in srgb, var(--n) 30%, #10131a), color-mix(in srgb, var(--n) 14%, #0b0d12));
+  background: linear-gradient(transparent,transparent);
   border: 1px solid color-mix(in srgb, var(--n) 40%, transparent);
 }
 .note-t { white-space: pre-wrap; font-size: clamp(11px, calc(var(--nf) * 1cqmin), 44px); line-height: 1.3; color: color-mix(in srgb, var(--n) 25%, #fff); overflow: hidden; height: 100%; }
@@ -632,7 +632,7 @@ body.offline .offline-msg { display: flex; }
 .w-breathe { cursor: pointer; }
 .br-stage { position: absolute; inset: 0; display: grid; place-items: center; }
 .br-ball { width: min(84cqh, 84cqw); aspect-ratio: 1; border-radius: 50%; grid-area: 1 / 1;
-  background: radial-gradient(circle at 40% 35%, rgba(var(--ambient), .55), rgba(var(--ambient), .12) 70%); box-shadow: 0 0 40px rgba(var(--ambient), .25); }
+  background: linear-gradient(transparent,transparent); box-shadow: 0 0 40px rgba(var(--ambient), .25); }
 .br-txt { grid-area: 1 / 1; text-align: center; z-index: 1; }
 .br-w { font-size: clamp(13px, 9cqh, 26px); font-weight: 600; }
 .br-c { font-size: clamp(18px, 16cqh, 52px); font-weight: 300; }
@@ -811,7 +811,7 @@ body.offline .offline-msg { display: flex; }
 .im-img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .w-image.err .im-img { display: none; }
 .w-image.err::after { content: "Image unavailable"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
-.im-cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 10px 6px; font-size: 12px; background: linear-gradient(transparent, rgba(0, 0, 0, .75)); }
+.im-cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 10px 6px; font-size: 12px; background: linear-gradient(transparent,transparent); }
 
 /* ---------- permission prompt ---------- */
 #approval { position: fixed; inset: 0; z-index: 25; background: rgba(4, 5, 8, .88); display: flex; align-items: center; justify-content: center; padding: 14px var(--pad-r) 14px var(--pad-l); }

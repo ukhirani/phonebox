@@ -12,6 +12,7 @@ namespace PhoneBox.Agent;
 public static class ClaudeHook
 {
     public const string Endpoint = "/api/hooks/claude/permission";
+    public const string StopEndpoint = "/api/hooks/claude/stop";
     private static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     public static readonly string SettingsPath = Path.Combine(Home, ".claude", "settings.json");
 
@@ -28,26 +29,30 @@ public static class ClaudeHook
         var sessionId = Str(input, "session_id") ?? "";
         var session = sessions.Snapshot().FirstOrDefault(s => s.Id == "claude:" + sessionId);
         var project = session?.Name ?? Path.GetFileName(cwd.TrimEnd('\\', '/'));
+        var turn = Transcript.ReadTurn(Str(input, "transcript_path"));
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        // AskUserQuestion is a question, not a permission: Allow would only open the same question in the terminal.
+        // AskUserQuestion is a question: the phone answers it by handing Claude Code the chosen labels as "answers".
         var question = tool == "AskUserQuestion";
+        JsonElement? questions = question && ti.ValueKind == JsonValueKind.Object && ti.TryGetProperty("questions", out var qs) ? qs.Clone() : null;
         var a = new Approval(ApprovalStore.NewId(), "Claude Code", sessionId, project, ToolTitle(tool), question ? QuestionDetail(ti) : Detail(tool, ti),
             ti.ValueKind == JsonValueKind.Object ? Str(ti, "description") : null, now, now + Math.Clamp(c.TimeoutSec, 10, 3600) * 1000L,
-            question ? "question" : "permission");
+            question ? "question" : "permission", Transcript.Branch(cwd), turn.Model, Clip(turn.LastText, 600), questions);
 
         var decision = await approvals.AskAsync(a, aborted);
         if (decision is null or "skip") return null; // no decision: Claude Code asks in the terminal as usual
-        return new
+        object d;
+        if (decision == "answer" && approvals.TakeAnswers(a.Id) is { } answers && JsonNode.Parse(ti.GetRawText()) is JsonObject updated)
         {
-            hookSpecificOutput = new
-            {
-                hookEventName = "PermissionRequest",
-                decision = decision == "allow"
-                    ? (object)new { behavior = "allow" }
-                    : new { behavior = "deny", message = "Denied from the PhoneBox panel." },
-            },
-        };
+            updated["answers"] = JsonNode.Parse(answers.GetRawText());
+            d = new { behavior = "allow", updatedInput = updated };
+        }
+        else if (decision == "allow" && !question) d = new { behavior = "allow" };
+        else if (decision == "deny") d = new { behavior = "deny", message = "Denied from the PhoneBox panel." };
+        else return null;
+        return new { hookSpecificOutput = new { hookEventName = "PermissionRequest", decision = d } };
     }
+
+    internal static string? Clip(string? s, int max) => s is null ? null : s.Length > max ? s[..max].TrimEnd() + "…" : s;
 
     private static string ToolTitle(string tool) => tool switch
     {
@@ -114,10 +119,10 @@ public static class ClaudeHook
 
     // ---------------------------------------------------------------- install / remove the hook in ~/.claude/settings.json
 
-    private static string HookCommand(int port) =>
-        $"{(OperatingSystem.IsWindows() ? "curl.exe" : "curl")} -s --max-time 3600 -X POST http://127.0.0.1:{port}{Endpoint} -H \"Content-Type: application/json\" --data-binary \"@-\"";
+    private static string HookCommand(int port, string endpoint, int maxSec) =>
+        $"{(OperatingSystem.IsWindows() ? "curl.exe" : "curl")} -s --max-time {maxSec} -X POST http://127.0.0.1:{port}{endpoint} -H \"Content-Type: application/json\" --data-binary \"@-\"";
 
-    private static bool IsOurs(JsonNode? hook) => hook?["command"]?.GetValue<string>()?.Contains(Endpoint) == true;
+    private static bool IsOurs(JsonNode? hook) => hook?["command"]?.GetValue<string>()?.Contains("/api/hooks/claude/") == true;
 
     public static bool Installed()
     {
@@ -145,26 +150,33 @@ public static class ClaudeHook
             else root = new JsonObject();
 
             var hooks = root["hooks"] as JsonObject ?? new JsonObject();
-            var groups = hooks["PermissionRequest"] as JsonArray ?? new JsonArray();
-            // drop our old entries (and groups that become empty)
-            foreach (var g in groups.ToList())
+            // PermissionRequest waits for the phone; Stop only reports the finish (the agent answers at once)
+            foreach (var (ev, endpoint, maxSec) in new[] { ("PermissionRequest", Endpoint, Math.Clamp(timeoutSec, 10, 3600)), ("Stop", StopEndpoint, 5) })
             {
-                if (g?["hooks"] is not JsonArray hs) continue;
-                foreach (var h in hs.Where(IsOurs).ToList()) hs.Remove(h);
-                if (hs.Count == 0) groups.Remove(g);
-            }
-            if (install)
-                groups.Add(new JsonObject
+                var groups = hooks[ev] as JsonArray ?? new JsonArray();
+                // drop our old entries (and groups that become empty)
+                foreach (var g in groups.ToList())
                 {
-                    ["matcher"] = "*",
-                    ["hooks"] = new JsonArray(new JsonObject
+                    if (g?["hooks"] is not JsonArray hs) continue;
+                    foreach (var h in hs.Where(IsOurs).ToList()) hs.Remove(h);
+                    if (hs.Count == 0) groups.Remove(g);
+                }
+                if (install)
+                {
+                    var group = new JsonObject
                     {
-                        ["type"] = "command",
-                        ["command"] = HookCommand(port),
-                        ["timeout"] = Math.Clamp(timeoutSec, 10, 3600) + 15,
-                    }),
-                });
-            if (groups.Count > 0) hooks["PermissionRequest"] = groups; else hooks.Remove("PermissionRequest");
+                        ["hooks"] = new JsonArray(new JsonObject
+                        {
+                            ["type"] = "command",
+                            ["command"] = HookCommand(port, endpoint, maxSec),
+                            ["timeout"] = maxSec + 15,
+                        }),
+                    };
+                    if (ev == "PermissionRequest") group["matcher"] = "*";
+                    groups.Add(group);
+                }
+                if (groups.Count > 0) hooks[ev] = groups; else hooks.Remove(ev);
+            }
             if (hooks.Count > 0) root["hooks"] = hooks; else root.Remove("hooks");
 
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);

@@ -7,6 +7,10 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="controls.css">
 <link rel="stylesheet" href="appearance.css">
+<link rel="stylesheet" href="m3.css">
+<link rel="stylesheet" href="m3-panel.css">
+<link rel="stylesheet" href="claude-cards.css">
+<script src="m3-palette.js" defer></script>
 </head>
 <body>
 <!-- Pages and widgets are built by main.js and widgets/*.js from the layout designed in the agent's settings page. -->
@@ -30,19 +34,58 @@
   <div class="ps-list" id="psList"></div>
 </div>
 
+<!-- Claude Code needs you: permission prompts and questions, full screen, stacked oldest first (main.js renderApproval) -->
 <div id="approval" hidden>
-  <div class="ap-card">
-    <div class="ap-head"><span class="ap-logo">✳</span><span id="apSource">Claude Code</span><span class="ap-sep">·</span><span id="apProject"></span><span class="ap-count" id="apCount"></span></div>
-    <div class="ap-tool" id="apTool"></div>
-    <div class="ap-desc" id="apDesc"></div>
-    <pre class="ap-detail" id="apDetail"></pre>
-    <div class="ap-foot">
-      <span class="ap-time" id="apTime"></span>
-      <button class="ap-btn deny" id="apDeny">Deny</button>
-      <button class="ap-btn allow" id="apAllow">Allow</button>
-      <button class="ap-btn allow" id="apSkip" hidden>Got it</button>
+  <div class="cn-stack" id="ccStack"></div>
+  <section class="cn" id="ccCard" role="dialog" aria-modal="true" aria-labelledby="ccTitle">
+    <header class="cn-top">
+      <span class="cn-avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5l1.9 6.1 6.1-2.2-3.9 5.1 4.9 3.9-6.4.2-.6 6.4L12 16.8 9.9 22l-.6-6.4-6.4-.2 4.9-3.9L3.9 6.4l6.1 2.2z"/></svg></span>
+      <div class="cn-who">
+        <b id="ccSession"></b>
+        <div class="cn-chips" id="ccChips"></div>
+      </div>
+      <span class="cn-count" id="ccCount"></span>
+      <button class="cn-x" id="ccClose" aria-label="Hide, answer on the PC"><svg viewBox="0 0 24 24"><path d="M6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5l5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6z"/></svg></button>
+    </header>
+    <div class="cn-body">
+      <div class="cn-side">
+        <aside class="cn-ctx" id="ccCtx">
+          <span class="cn-label">Claude said</span>
+          <p id="ccLast"></p>
+        </aside>
+        <div class="cn-foot">
+          <span class="cn-wait" id="ccWait"></span>
+          <button class="cn-btn tonal" id="apDeny">Deny</button>
+          <button class="cn-btn filled" id="apAllow">Allow</button>
+          <button class="cn-btn text" id="ccBack" hidden>Back</button>
+          <button class="cn-btn filled" id="ccNext" hidden>Next</button>
+        </div>
+      </div>
+      <main class="cn-main">
+        <div class="cn-kicker" id="ccKicker"></div>
+        <h2 class="cn-title" id="ccTitle"></h2>
+        <p class="cn-desc" id="ccDesc"></p>
+        <pre class="cn-code" id="ccCode"></pre>
+        <div class="cn-opts" id="ccOpts" role="listbox"></div>
+        <input class="cn-other" id="ccOther" type="text" placeholder="Type your answer" enterkeyhint="done" hidden>
+      </main>
     </div>
-  </div>
+  </section>
+</div>
+
+<!-- Claude Code finished a task: 10 s card with the summary and anything left for you -->
+<div id="finish" hidden>
+  <section class="fc" role="status">
+    <span class="fc-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m9.55 18-5.7-5.7 1.43-1.43 4.27 4.28 9.17-9.18 1.43 1.43z"/></svg></span>
+    <div class="fc-text">
+      <div class="fc-head"><b id="fcTitle"></b><span id="fcSession"></span></div>
+      <p class="fc-sum" id="fcSum"></p>
+      <div class="fc-next" id="fcNextBox"><span class="cn-label">Next for you</span><p id="fcNext"></p></div>
+      <div class="fc-meta" id="fcMeta"></div>
+    </div>
+    <button class="cn-x" id="fcClose" aria-label="Dismiss"><svg viewBox="0 0 24 24"><path d="M6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5l5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6z"/></svg></button>
+    <i class="fc-timer" id="fcTimer"></i>
+  </section>
 </div>
 
 <!-- calm page switching: countdown before a rule (or the idle return) changes the page, and a chip while it waits -->

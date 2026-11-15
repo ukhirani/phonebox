@@ -62,6 +62,16 @@ function slider(label, send, max = 100) {
   input.onpointerup = input.onpointercancel = input.onlostpointercapture = input.onblur = () => { editing = false; };
   return { input, number, set(value) { if (!editing && document.activeElement !== input) input.value = String(value); number.textContent = String(editing ? input.value : value); fill(); } };
 }
+/** Windows device names are long: "2 - VX3219-QHD (AMD High Definition Audio Device)" → main "VX3219-QHD", sub "AMD High Definition Audio Device". */
+export function shortName(name = '') {
+  const n = name.replace(/^\d+\s*-\s*/, '');
+  const i = n.indexOf(' (');
+  return i > 0 ? { main: n.slice(0, i), sub: n.slice(i + 2).replace(/\)$/, '') } : { main: n, sub: '' };
+}
+const ICON_VOL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zm11.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>';
+const ICON_MUTED = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zm12.6 3 2.2-2.2-1.4-1.4-2.2 2.2-2.2-2.2-1.4 1.4 2.2 2.2-2.2 2.2 1.4 1.4 2.2-2.2 2.2 2.2 1.4-1.4z"/></svg>';
+const ICON_MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1a7 7 0 0 0 6-6.9z"/></svg>';
+const ICON_MIC_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11h-2a5 5 0 0 1-.7 2.5l1.5 1.5A7 7 0 0 0 19 11zm-4 .2V5a3 3 0 0 0-5.9-.8zM4.3 3 3 4.3l6 6V11a3 3 0 0 0 4.4 2.7l1.6 1.6A5 5 0 0 1 7 11H5a7 7 0 0 0 6 6.9V21h2v-3.1a7 7 0 0 0 3.4-1.3l3.3 3.3 1.3-1.3z"/></svg>';
 function meter(value) { const e = h('div', 'deck-meter', h('i')); e.firstChild.style.transform = `scaleX(${Math.max(0, Math.min(1, value || 0))})`; return e; }
 
 function audioView(box, options, mode) {
@@ -82,24 +92,30 @@ function audioView(box, options, mode) {
       let row = rows.get(item.id);
       if (!row) {
         const el = h('div', 'deck-channel');
-        const name = h('div', 'deck-channel-name', item.name);
+        const name = h('div', 'deck-channel-name', shortName(item.name).main);
         const signal = meter(item.peak);
         const kind = mode === 'app' || mode === 'apps' ? 'session' : 'device';
         const controls = slider(item.name + ' volume', value => deckCommand(kind, { id: item.id, value }));
-        const mute = button('Mute', () => deckCommand(kind, { id: item.id, muted: !row.item.muted }), 'Mute ' + item.name);
+        const mute = button('', () => deckCommand(kind, { id: item.id, muted: !row.item.muted }), 'Mute ' + item.name);
+        mute.classList.add('deck-mute');
         const balance = [];
-        el.append(name, signal);
+        if (mode === 'meter' || mode === 'balance') el.append(name, signal);
         if (mode === 'balance') {
           const left = slider('Left channel', value => deckCommand('device', { id: item.id, op: 'left', value }));
           const right = slider('Right channel', value => deckCommand('device', { id: item.id, op: 'right', value }));
           left.set(item.volume); right.set(item.volume);
           balance.push(left, right);
           el.append(h('label', '', 'L', left.input, left.number), h('label', '', 'R', right.input, right.number));
-        } else if (mode !== 'meter') el.append(controls.input, h('div', 'deck-channel-foot', controls.number, mute));
+        } else if (mode !== 'meter') el.append(h('div', 'deck-channel-head', name, controls.number, mute), controls.input);
         row = { el, name, signal, controls, mute, item, balance }; rows.set(item.id, row);
       }
-      row.item = item; row.name.textContent = item.name;
-      row.controls.set(item.volume); row.mute.textContent = item.muted ? 'Unmute' : 'Mute';
+      row.item = item;
+      // an app playing on a device other than the default output says where (two "System sounds" rows are otherwise identical)
+      const dev = (mode === 'app' || mode === 'apps') && item.deviceId && data.audio.devices?.find(d => d.id === item.deviceId);
+      row.name.replaceChildren(shortName(item.name).main, dev && !dev.default ? h('small', '', shortName(dev.name).main) : '');
+      row.controls.set(item.volume);
+      const off = item.muted ? (mode === 'mic' ? ICON_MIC_OFF : ICON_MUTED) : (mode === 'mic' ? ICON_MIC : ICON_VOL);
+      if (row.mute.dataset.icon !== off) { row.mute.dataset.icon = off; row.mute.innerHTML = off; }
       row.controls.input.disabled = item.canControl === false; row.mute.disabled = item.canControl === false;
       row.balance.forEach((slider, channel) => { const value = item.channelVolumes?.[channel]; slider.input.disabled = value == null; slider.set(value || 0); if (value == null) slider.number.textContent = 'n/a'; });
       row.mute.setAttribute('aria-pressed', String(item.muted));
@@ -123,11 +139,13 @@ function chooser(box, options, which) {
     const key = JSON.stringify([items.map(i => [i.id, i.name]), chosen]); if (key === signature) return; signature = key;
     if (!items.length) { empty(list, which === 'media' ? 'Start a media player on the computer' : 'No compatible devices found'); return; }
     list.replaceChildren(...items.map(item => {
-      const b = button(item.name, async () => {
+      const { main, sub } = which === 'media' || which === 'plans' ? { main: item.name, sub: '' } : shortName(item.name);
+      const b = button([h('b', '', main), sub ? h('small', '', sub) : null], async () => {
         if (which === 'media') store.set('control-player', item.id);
         else await deckCommand(which === 'plans' ? 'power-plan' : 'default', { id: item.id, op:role });
         signature = '';
-      });
+      }, item.name);
+      b.classList.add('deck-choice');
       b.classList.toggle('selected', item.id === chosen); b.setAttribute('aria-pressed', String(item.id === chosen)); return b;
     }));
   };
