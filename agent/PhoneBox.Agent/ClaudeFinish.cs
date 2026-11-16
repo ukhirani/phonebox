@@ -5,7 +5,8 @@ using System.Text.RegularExpressions;
 namespace PhoneBox.Agent;
 
 /// <summary>What a Claude Code transcript says about its latest turn.</summary>
-public sealed record TurnInfo(string? LastText, string? Model, long StartedAt, long Tokens);
+public sealed record TurnInfo(string? LastText, string? Model, long StartedAt, long Tokens,
+    string? Prompt = null, IReadOnlyList<string>? Tools = null, string? Cwd = null, long Context = 0);
 
 public static partial class Transcript
 {
@@ -19,8 +20,9 @@ public static partial class Transcript
             // ponytail: last 4 MB only; a turn longer than that reports from its tail
             if (fs.Length > 4 << 20) fs.Seek(-(4 << 20), SeekOrigin.End);
             using var sr = new StreamReader(fs);
-            string? text = null, model = null;
-            long start = 0;
+            string? text = null, model = null, prompt = null, cwd = null;
+            long start = 0, context = 0;
+            var tools = new List<string>();
             var usage = new Dictionary<string, long>();
             for (var line = sr.ReadLine(); line is not null; line = sr.ReadLine())
             {
@@ -28,26 +30,66 @@ public static partial class Transcript
                 JsonElement r;
                 try { r = JsonDocument.Parse(line).RootElement; } catch (JsonException) { continue; }
                 var type = Str(r, "type");
+                cwd = Str(r, "cwd") ?? cwd;
                 if (!r.TryGetProperty("message", out var m) || m.ValueKind != JsonValueKind.Object) continue;
                 if (type == "user" && IsPrompt(r, m))
                 {
                     start = DateTimeOffset.TryParse(Str(r, "timestamp"), out var ts) ? ts.ToUnixTimeMilliseconds() : 0;
                     usage.Clear();
+                    tools.Clear();
                     text = null;
+                    prompt = PromptText(m);
                 }
                 else if (type == "assistant")
                 {
                     model = Str(m, "model") ?? model;
                     if (m.TryGetProperty("usage", out var u) && Str(m, "id") is { } id)
+                    {
                         usage[id] = Long(u, "input_tokens") + Long(u, "output_tokens") + Long(u, "cache_creation_input_tokens");
+                        context = Long(u, "input_tokens") + Long(u, "cache_read_input_tokens") + Long(u, "cache_creation_input_tokens");
+                    }
                     if (m.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.Array)
                         foreach (var b in c.EnumerateArray())
                             if (Str(b, "type") == "text" && Str(b, "text") is { Length: > 0 } t) text = t;
+                            // the desktop app's own bookkeeping tools (task list, wrap-up) are not work
+                            else if (Str(b, "type") == "tool_use" && Str(b, "name") is { } tool && !tool.StartsWith("mcp__ccd_"))
+                                tools.Add(ToolLine(tool[(tool.LastIndexOf("__") is var k and >= 0 ? k + 2 : 0)..], b));
                 }
             }
-            return new(text, model, start, usage.Values.Sum());
+            return new(text, model, start, usage.Values.Sum(), prompt, tools.TakeLast(8).ToList(), cwd, context);
         }
         catch (IOException) { return new(null, null, 0, 0); }
+    }
+
+    private static string? PromptText(JsonElement m)
+    {
+        if (!m.TryGetProperty("content", out var c)) return null;
+        var t = c.ValueKind == JsonValueKind.String ? c.GetString() ?? ""
+            : string.Join('\n', c.EnumerateArray().Where(b => Str(b, "type") == "text").Select(b => Str(b, "text")));
+        // a slash command arrives as <command-name>/x</command-name><command-args>…</command-args>: show it as typed
+        var cmd = Regex.Match(t, "<command-name>(.*?)</command-name>", RegexOptions.Singleline);
+        if (cmd.Success)
+            t = ("/" + cmd.Groups[1].Value.TrimStart('/') + " " + Regex.Match(t, "<command-args>(.*?)</command-args>", RegexOptions.Singleline).Groups[1].Value).Trim();
+        return Regex.Replace(t, @"<([a-z-]+)>.*?</\1>", "", RegexOptions.Singleline).Trim();
+    }
+
+    /// <summary>"Edit main.js", "Bash dotnet build", "Read notes.md": what a tool call touched, in a few words.</summary>
+    private static string ToolLine(string tool, JsonElement b)
+    {
+        var i = b.TryGetProperty("input", out var x) ? x : default;
+        var arg = Str(i, "file_path") is { } f ? Path.GetFileName(f)
+            : Str(i, "description") ?? Str(i, "command") ?? Str(i, "pattern") ?? Str(i, "url") ?? Str(i, "query") ?? "";
+        arg = arg.ReplaceLineEndings(" ");
+        return (tool + " " + (arg.Length > 70 ? arg[..70] + "…" : arg)).Trim();
+    }
+
+    /// <summary>The transcript of Claude Code session <paramref name="sessionId"/> (~/.claude/projects/*/{id}.jsonl).</summary>
+    public static string? Find(string sessionId)
+    {
+        if (!Guid.TryParse(sessionId, out _)) return null;
+        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
+        if (!Directory.Exists(root)) return null;
+        return Directory.EnumerateDirectories(root).Select(d => Path.Combine(d, sessionId + ".jsonl")).FirstOrDefault(File.Exists);
     }
 
     /// <summary>A prompt the user typed (not a tool result or a meta line).</summary>

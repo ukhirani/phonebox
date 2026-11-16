@@ -65,7 +65,7 @@ input[type=range]::-webkit-slider-runnable-track { height: 16px; border-radius: 
   background: linear-gradient(to right, var(--md-primary) var(--p, 50%), var(--md-secondary-container) var(--p, 50%)); }
 input[type=range]::-webkit-slider-thumb { width: 6px; height: 36px; margin-top: -10px; border-radius: var(--md-r-full);
   background: var(--md-primary); box-shadow: 0 0 0 4px var(--md-surface-container); }
-.bar::before { height: 12px; border-radius: var(--md-r-full); background: var(--md-secondary-container); top: 0; }
+.bar::before { height: 12px; border-radius: var(--md-r-full); background: var(--md-secondary-container); top: calc(50% - 6px); }
 .fill { height: 12px; border-radius: var(--md-r-full); background: var(--md-primary); transition: width var(--md-t-slow) var(--md-effects); }
 .fill::after { display: none; }
 .track { height: 10px; border-radius: var(--md-r-full); background: var(--md-secondary-container); }
@@ -183,3 +183,23 @@ input.deck-slider::-webkit-slider-thumb { height: 40px; margin-top: -10px; }
 .deck-list > .deck-channel:only-child .deck-channel-head { padding: 4px 0 8px; }
 .deck-list > .deck-channel:only-child .deck-channel-name { white-space: normal; font: 600 18px/24px var(--md-font); }
 .deck-channel-head .deck-channel-name small { display: block; font: 400 12px/16px var(--md-font); color: var(--md-on-surface-variant); overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- monotone: one hue, tonal steps, no decoration or chatter ---------- */
+body, body[data-theme] { --bg: var(--md-surface); --card: var(--md-surface-container); --card-hi: var(--md-surface-high); }
+body { background: var(--md-surface); }
+body::before { display: none; }
+.q-card, .key, .w-note { background: var(--md-surface-container); color: var(--md-on-surface); }
+.key { background: var(--md-surface-high); }
+.key:active { background: var(--md-surface-highest); }
+.k-icon { display: grid; place-items: center; }
+.k-icon svg { width: clamp(28px, 22cqmin, 48px); height: clamp(28px, 22cqmin, 48px); fill: currentColor; }
+.k-label { font: 600 15px/20px var(--md-font); }
+/* gone: brand glyphs, eyebrow labels, "updated 3m ago", pace commentary */
+.sess .tl, .q-logo, .q-upd, .q-pace, .m-app, .s-label { display: none !important; }
+.w-sessions .w-head .w-sum { font: 600 15px/20px var(--md-font); color: var(--md-on-surface); }
+.q-name { font: 600 16px/22px var(--md-font); }
+.q-plan { background: var(--md-surface-highest); color: var(--md-on-surface); }
+.art-ph svg { width: 40%; height: 40%; fill: var(--md-on-surface-variant); }
+.ov-map span { font-size: 0; }
+#ptitle { background: var(--md-surface-highest); }
+.q-card { --q: var(--md-primary) !important; }

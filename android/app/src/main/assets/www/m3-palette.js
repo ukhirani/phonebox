@@ -1,4 +1,4 @@
-/* Dynamic color: builds the M3 tonal palette (OKLCH) from a seed and writes the --md-* roles.
+/* Dynamic color: builds the M3 scheme (material-color-utilities) from a seed and writes the --md-* roles.
    Seed priority: album art of the playing track (panel's --ambient) > desktop wallpaper (agent) > stylesheet default.
    Shared by the phone panel (always dark) and the settings page (follows the system scheme). */
 (() => {
@@ -7,41 +7,42 @@
   const API = PANEL ? '/agent/api' : '/api';
   const dark = () => PANEL || matchMedia('(prefers-color-scheme: dark)').matches;
 
-  // sRGB -> OKLab -> hue / chroma
-  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
-  function hueChroma(r, g, b) {
-    [r, g, b] = [lin(r), lin(g), lin(b)];
-    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-    const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
-    const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
-    return { h: (Math.atan2(B, A) * 180 / Math.PI + 360) % 360, c: Math.hypot(A, B) };
-  }
-
-  const ok = (L, C, H) => `oklch(${L} ${C.toFixed(4)} ${H.toFixed(1)})`;
-  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  // Palettes come from material-color-utilities (HCT + tonal palettes), bundled in mcu.js.
+  const { Hct, SchemeTonalSpot, SchemeContent, TonalPalette, argbFromRgb, MaterialDynamicColors } = window.MCU;
+  const hex6 = (argb) => '#' + (argb & 0xffffff).toString(16).padStart(6, '0');
 
   function scheme(seed) {
-    const { h, c } = hueChroma(...seed);
-    const cp = clamp(c, 0.09, 0.17), cs = cp * 0.35, ct = cp * 0.55, th = (h + 60) % 360, cn = 0.012;
-    const d = dark();
-    const T = d
-      ? { p: .80, onP: .28, pc: .38, onPc: .92, s: .80, sc: .34, onSc: .92, tc: .36, onTc: .92,
-          sf: .16, low: .19, cont: .215, high: .25, highest: .285, on: .92, onv: .83, out: .65, outv: .40 }
-      : { p: .46, onP: .99, pc: .91, onPc: .26, s: .46, sc: .91, onSc: .26, tc: .91, onTc: .26,
-          sf: .985, low: .965, cont: .945, high: .925, highest: .905, on: .22, onv: .40, out: .55, outv: .82 };
+    const src = Hct.fromInt(argbFromRgb(...seed));
+    // the panel is monotone: every surface and text tone comes from the seed's own palettes (like the Claude cards)
+    if (PANEL) {
+      const s = new SchemeContent(src, true, 0), P = s.primaryPalette, S = TonalPalette.fromHueAndChroma(src.hue, Math.min(22, Math.max(4, src.chroma * .3)));
+      const t = (pal, n) => hex6(pal.tone(n));
+      return {
+        '--md-primary': t(P, 85), '--md-on-primary': t(P, 20),
+        '--md-primary-container': t(P, 45), '--md-on-primary-container': t(P, 95),
+        '--md-secondary': t(S, 85), '--md-secondary-container': t(S, 40),
+        '--md-on-secondary-container': t(S, 95),
+        '--md-tertiary': t(S, 85), '--md-tertiary-container': t(P, 45),
+        '--md-on-tertiary-container': t(S, 95),
+        '--md-surface': t(S, 18), '--md-surface-low': t(S, 22), '--md-surface-container': t(S, 26),
+        '--md-surface-high': t(S, 31), '--md-surface-highest': t(S, 36),
+        '--md-on-surface': t(S, 95), '--md-on-surface-variant': t(S, 80),
+        '--md-outline': t(S, 65), '--md-outline-variant': t(S, 40),
+      };
+    }
+    const s = new SchemeTonalSpot(src, dark(), 0), m = new MaterialDynamicColors();
+    const c = (n) => hex6(m[n]().getArgb(s));
     return {
-      '--md-primary': ok(T.p, cp, h), '--md-on-primary': ok(T.onP, cp * .6, h),
-      '--md-primary-container': ok(T.pc, cp * .85, h), '--md-on-primary-container': ok(T.onPc, cp * .5, h),
-      '--md-secondary': ok(T.s, cs, h), '--md-secondary-container': ok(T.sc, cs, h),
-      '--md-on-secondary-container': ok(T.onSc, cs * .6, h),
-      '--md-tertiary': ok(T.s, ct, th), '--md-tertiary-container': ok(T.tc, ct, th),
-      '--md-on-tertiary-container': ok(T.onTc, ct * .6, th),
-      '--md-surface': ok(T.sf, cn, h), '--md-surface-low': ok(T.low, cn, h), '--md-surface-container': ok(T.cont, cn, h),
-      '--md-surface-high': ok(T.high, cn * 1.2, h), '--md-surface-highest': ok(T.highest, cn * 1.4, h),
-      '--md-on-surface': ok(T.on, cn, h), '--md-on-surface-variant': ok(T.onv, cn * 1.6, h),
-      '--md-outline': ok(T.out, cn * 1.6, h), '--md-outline-variant': ok(T.outv, cn * 1.6, h),
+      '--md-primary': c('primary'), '--md-on-primary': c('onPrimary'),
+      '--md-primary-container': c('primaryContainer'), '--md-on-primary-container': c('onPrimaryContainer'),
+      '--md-secondary': c('secondary'), '--md-secondary-container': c('secondaryContainer'),
+      '--md-on-secondary-container': c('onSecondaryContainer'),
+      '--md-tertiary': c('tertiary'), '--md-tertiary-container': c('tertiaryContainer'),
+      '--md-on-tertiary-container': c('onTertiaryContainer'),
+      '--md-surface': c('surface'), '--md-surface-low': c('surfaceContainerLow'), '--md-surface-container': c('surfaceContainer'),
+      '--md-surface-high': c('surfaceContainerHigh'), '--md-surface-highest': c('surfaceContainerHighest'),
+      '--md-on-surface': c('onSurface'), '--md-on-surface-variant': c('onSurfaceVariant'),
+      '--md-outline': c('outline'), '--md-outline-variant': c('outlineVariant'),
     };
   }
 

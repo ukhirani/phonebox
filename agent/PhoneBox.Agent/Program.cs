@@ -588,6 +588,18 @@ app.MapPost("/api/volume", (int? level, string? op, AudioControl audio) =>
 
 app.MapGet("/api/quotas", (QuotaMonitor q) => Results.Json(new { providers = q.Snapshot(), overview = q.Overview() }));
 
+// Session sheet on the phone: what the session was asked, what it is doing, what it last said
+app.MapGet("/api/sessions/detail", (string id) =>
+{
+    var path = Transcript.Find(id.StartsWith("claude:") ? id[7..] : id);
+    if (path is null) return Results.NotFound();
+    var t = Transcript.ReadTurn(path);
+    return Results.Json(new
+    {
+        prompt = t.Prompt, last = t.LastText, tools = t.Tools, model = t.Model, turnStartedAt = t.StartedAt,
+        tokens = t.Tokens, context = t.Context, cwd = t.Cwd, branch = t.Cwd is null ? null : Transcript.Branch(t.Cwd),
+    });
+});
 app.MapGet("/api/work", (SessionMonitor s, GitHubMonitor gh) => Results.Json(new
 {
     sessions = s.Snapshot(),

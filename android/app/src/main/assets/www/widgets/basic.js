@@ -179,7 +179,7 @@ W.media = {
           q('.m-app-name').textContent = 'Media';
           sourceIcon.replaceChildren();
           q('.m-title').textContent = 'Nothing playing';
-          q('.m-artist').textContent = 'Press ▶ to resume';
+          q('.m-artist').textContent = '';
           q('.fill').style.width = '0';
           q('.m-pos').textContent = q('.m-dur').textContent = '0:00';
           if (artId !== 0) { artId = 0; img.classList.remove('on'); setArtColor(null); }
@@ -577,39 +577,45 @@ W.sessions = {
     const tokens = (n) => n == null ? '—' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n);
     const statusText = (s) => s.status === 'busy' ? 'Working' : s.status === 'waiting' ? 'Waiting' : s.status === 'shell' ? 'Running a command' : s.outcome === 'completed' ? 'Completed' : s.outcome === 'aborted' ? 'Aborted' : 'Idle';
     const ageText = (since) => Date.now() - since < 60_000 ? 'just now' : shortDur(Date.now() - since) + ' ago';
+    // Full-screen session sheet: what you asked, what Claude is doing this turn, what it last said
+    const plain = (t) => (t || '').replace(/\*\*|__|`/g, '').replace(/^#+\s*/gm, '').trim();
     const openDetails = (s) => {
       haptic();
-      const backdrop = h('div', 'session-backdrop');
-      const panel = h('div', 'session-panel');
-      panel.setAttribute('role', 'dialog');
-      panel.setAttribute('aria-modal', 'true');
-      const title = h('h2', null, s.project || s.name);
-      const close = h('button', 'session-close', '✕');
-      close.setAttribute('aria-label', 'Close session details');
+      const sheet = h('div', 'sd');
+      sheet.setAttribute('role', 'dialog');
+      sheet.setAttribute('aria-modal', 'true');
+      const close = h('button', 'cn-x');
+      close.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5l5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6z"/></svg>';
+      close.setAttribute('aria-label', 'Close');
+      const chips = h('div', 'cn-chips');
+      const asked = h('p', 'sd-text', '…'), said = h('p', 'sd-text', '…');
+      const steps = h('ol', 'sd-steps'), stats = h('div', 'sd-stats');
+      sheet.append(
+        h('div', 'sd-top', h('div', 'sd-who', h('b', null, s.project || s.name), chips), close),
+        h('div', 'sd-body',
+          h('div', 'sd-col', h('section', 'sd-box', h('span', 'cn-label', 'You asked'), asked), h('section', 'sd-box sd-grow', h('span', 'cn-label', 'Claude said'), said)),
+          h('div', 'sd-col', h('section', 'sd-box sd-grow', h('span', 'cn-label', s.status === 'idle' ? 'Last turn' : 'This turn'), steps), stats)));
       const onKey = (e) => { if (e.key === 'Escape') dismiss(); };
-      const dismiss = () => { backdrop.remove(); document.removeEventListener('keydown', onKey); };
+      const dismiss = () => { sheet.remove(); document.removeEventListener('keydown', onKey); };
       close.addEventListener('click', dismiss);
-      backdrop.addEventListener('click', (e) => { if (e.target === backdrop) dismiss(); });
-      panel.append(h('div', 'session-panel-head', h('span', null, s.tool === 'codex' ? '◎ Codex' : '✳ Claude Code'), close), title);
-      const rows = [
-        ['Status', statusText(s)],
-        ['Started', s.startedAt ? ageText(s.startedAt) : null],
-        ['Last activity', s.since ? ageText(s.since) : null],
-        ['Current turn', s.status === 'busy' && s.turnStartedAt ? shortDur(Date.now() - s.turnStartedAt) : null],
-        ['Model', s.model], ['Reasoning', s.effort],
-        ['Session tokens', s.totalTokens != null ? tokens(s.totalTokens) : null],
-        ['Input / output', s.inputTokens != null || s.outputTokens != null ? `${tokens(s.inputTokens)} / ${tokens(s.outputTokens)}` : null],
-        ['Cached input', s.cachedInputTokens != null ? tokens(s.cachedInputTokens) : null],
-        ['Reasoning output', s.reasoningTokens != null ? tokens(s.reasoningTokens) : null],
-        ['Last input / context window', s.lastInputTokens != null && s.contextWindow ? `${tokens(s.lastInputTokens)} / ${tokens(s.contextWindow)}` : null],
-        ['Recent tool', s.lastTool],
-      ];
-      for (const [label, value] of rows) if (value != null) panel.append(h('div', 'session-detail-row', h('span', null, label), h('strong', null, value)));
-      if (s.tool === 'codex') panel.append(h('p', 'session-note', 'Token totals are for this local session, not your account allowance.'));
-      backdrop.append(panel);
-      document.body.append(backdrop);
-      close.focus();
+      document.body.append(sheet);
       document.addEventListener('keydown', onKey);
+      const fill = (d = {}) => {
+        const status = s.status === 'waiting' ? 'Needs you' : statusText(s);
+        chips.replaceChildren(...[status, d.branch && `⎇ ${d.branch}`, (d.model || s.model || '').replace(/^claude-/, '')]
+          .filter(Boolean).map((t) => h('span', 'cn-chip', t)));
+        asked.textContent = plain(d.prompt) || 'Nothing yet';
+        said.textContent = plain(d.last) || (s.status === 'idle' ? 'Nothing yet' : 'Working on it');
+        steps.replaceChildren(...(d.tools?.length ? d.tools.map((t) => h('li', null, t)) : [h('li', 'sd-none', 'No tool calls')]));
+        const turn = d.turnStartedAt ? (s.status === 'idle' ? s.since : Date.now()) - d.turnStartedAt : 0;
+        stats.replaceChildren(...[
+          turn > 0 && ['Turn', shortDur(turn)], d.tokens > 0 && ['Tokens', tokens(d.tokens)],
+          d.context > 0 && ['Context', tokens(d.context)], ['Last active', ageText(s.since)],
+        ].filter(Boolean).map(([k, v]) => h('div', 'sd-stat', h('b', null, v), h('span', null, k))));
+      };
+      fill();
+      close.focus();
+      if (s.tool === 'claude') api('/sessions/detail?id=' + encodeURIComponent(s.id)).then(fill).catch(() => {});
     };
     return {
       update() {
@@ -624,12 +630,12 @@ W.sessions = {
           counts.busy + counts.shell ? `${counts.busy + counts.shell} working` : '',
           counts.waiting ? `${counts.waiting} waiting` : '',
           counts.idle ? `${counts.idle} idle` : '',
-        ].filter(Boolean).join(' · ') || 'None this window';
+        ].filter(Boolean).join(' · ') || 'No sessions';
         const sorted = [...sessions].sort((a, b) => (S_ORDER[a.status] ?? 9) - (S_ORDER[b.status] ?? 9) || b.since - a.since);
         const rows = sorted.length ? sorted.map((s) => {
           const row = h('button', 'sess ' + s.status,
             h('span', 'st'), h('span', 'tl ' + s.tool, s.tool === 'claude' ? '✳' : '◎'),
-            h('span', 'sess-main', h('span', 'nm', s.project || s.name), h('span', 'sess-meta', [s.model, s.effort].filter(Boolean).join(' · ') || statusText(s))),
+            h('span', 'sess-main', h('span', 'nm', s.project || s.name), s.status !== 'idle' ? h('span', 'sess-meta', s.status === 'waiting' ? 'Needs you' : statusText(s)) : null),
             h('span', 'ds', shortDur(Date.now() - s.since)));
           row.type = 'button';
           row.addEventListener('click', () => openDetails(s));

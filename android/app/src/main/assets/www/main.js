@@ -413,8 +413,22 @@ export async function runShortcut(btn, id) {
   setTimeout(() => btn.classList.remove('ok', 'err'), 900);
 }
 
+// Key icons are drawn, never emoji: a shortcut's icon names one of these (anything else gets the generic app tile).
+const P = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+export const ICONS = {
+  claude: P('M11 2h2l.6 6.2 4.4-4.4 1.4 1.4-4.4 4.4L21.2 11v2l-6.2.6 4.4 4.4-1.4 1.4-4.4-4.4L13 21.2h-2l-.6-6.2-4.4 4.4-1.4-1.4 4.4-4.4L2.8 13v-2l6.2-.6-4.4-4.4L6 4.6l4.4 4.4z'),
+  globe: P('M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-3a15.7 15.7 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8zM12 4a14 14 0 0 1 1.9 4h-3.8A14 14 0 0 1 12 4zM4.3 14a8.2 8.2 0 0 1 0-4h3.4a16.5 16.5 0 0 0 0 4zm.8 2h3a15.7 15.7 0 0 0 1.4 3.6A8 8 0 0 1 5.1 16zm3-8h-3a8 8 0 0 1 4.4-3.6A15.7 15.7 0 0 0 8.1 8zM12 20a14 14 0 0 1-1.9-4h3.8A14 14 0 0 1 12 20zm2.3-6H9.7a14.7 14.7 0 0 1 0-4h4.6a14.7 14.7 0 0 1 0 4zm.2 5.6a15.7 15.7 0 0 0 1.4-3.6h3a8 8 0 0 1-4.4 3.6zm1.8-5.6a16.5 16.5 0 0 0 0-4h3.4a8.2 8.2 0 0 1 0 4z'),
+  terminal: P('M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm0 4v10h16V8zm2 2 1.4-1.4 4 4-4 4L6 15.2l2.6-2.6zm6 4h6v2h-6z'),
+  folder: P('M10 4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'),
+  code: P('M8.6 16.6 4 12l4.6-4.6L10 8.8 6.8 12l3.2 3.2zm6.8 0L14 15.2l3.2-3.2L14 8.8l1.4-1.4L20 12z'),
+  play: P('M8 5v14l11-7z'),
+  bolt: P('M11 21h-1l1-7H7.5c-.6 0-.6-.3-.4-.6L13 3h1l-1 7h3.5c.5 0 .6.3.4.6z'),
+  app: P('M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z'),
+};
+export const iconSvg = (name) => ICONS[name] || ICONS.app;
 export function keyButton(s) {
-  const b = h('button', 'key' + (s.toggle ? ' toggle' : ''), h('span', 'k-icon', s.icon || '•'), h('span', 'k-label', s.label));
+  const icon = h('span', 'k-icon'); icon.innerHTML = iconSvg(s.icon);
+  const b = h('button', 'key' + (s.toggle ? ' toggle' : ''), icon, h('span', 'k-label', s.label));
   b.style.setProperty('--k', s.color || '#6b7280');
   b.dataset.id = s.id;
   b.addEventListener('click', () => runShortcut(b, s.id));
@@ -460,7 +474,7 @@ export const setAmbient = (rgb) => document.documentElement.style.setProperty('-
 
 export const MEDIA_HTML = `
   <div class="m-top">
-    <div class="art-wrap"><img class="art" alt=""><div class="art-ph">♪</div></div>
+    <div class="art-wrap"><img class="art" alt=""><div class="art-ph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.6A4 4 0 1 0 14 17V7h4V3z"/></svg></div></div>
     <div class="m-text"><div class="m-app"><span class="m-source-icon" aria-hidden="true"></span><span class="m-app-name">Media</span></div><div class="m-title">Nothing playing</div><div class="m-artist">Start something on the PC</div></div>
   </div>
   <div class="m-progress"><div class="bar"><div class="fill"></div></div><div class="times"><span class="m-pos">0:00</span><span class="m-dur">0:00</span></div></div>
@@ -773,7 +787,7 @@ export function renderApproval() {
     .filter(Boolean).map((t) => h('span', 'cn-chip', t)));
   $('ccCount').textContent = approvals.length > 1 ? `1 of ${approvals.length}` : '';
   $('ccStack').dataset.n = Math.min(approvals.length - 1, 2);
-  $('ccLast').textContent = a.lastMessage || '';
+  $('ccLast').textContent = (a.lastMessage || '').replace(/\*\*|__|`/g, '').replace(/^#+\s*/gm, '');
   $('ccCtx').hidden = !a.lastMessage;
   const asking = a.kind === 'question';
   $('ccCard').classList.toggle('ask', asking);
@@ -1268,7 +1282,7 @@ export function flashTitle() {
   const p = pages[curPage];
   if (!p || pages.length < 2) return;
   const t = $('ptitle');
-  t.textContent = `${p.icon || ''} ${p.title}`.trim();
+  t.textContent = p.title;
   t.classList.add('on');
   clearTimeout(titleTimer);
   titleTimer = setTimeout(() => t.classList.remove('on'), 900);
@@ -1291,11 +1305,11 @@ export function openOverview() {
   const ov = $('overview');
   const tile = (p, i) => {
     const map = h('div', 'ov-map', p.widgets.map((w) => {
-      const b = h('span', null, WIDGET_ICONS[w.type] || '▫️');
+      const b = h('span');
       b.style.gridArea = `${w.y + 1} / ${w.x + 1} / span ${w.h} / span ${w.w}`;
       return b;
     }));
-    const t = h('button', 'ov-tile' + (i === curPage ? ' on' : ''), map, h('div', 'ov-name', h('b', null, `${i + 1}`), ` ${p.icon || ''} ${p.title}`));
+    const t = h('button', 'ov-tile' + (i === curPage ? ' on' : ''), map, h('div', 'ov-name', p.title));
     t.addEventListener('click', (e) => { e.stopPropagation(); haptic(); closeOverview(); goPage(i, true); });
     return t;
   };
