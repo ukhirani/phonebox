@@ -451,23 +451,24 @@ export let currentArtColor = null;
 export const setArtColor = (c) => { currentArtColor = c; setAmbient(c); };
 export const hexToRgb = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return null; const n = parseInt(m[1], 16); return `${n >> 16}, ${(n >> 8) & 255}, ${n & 255}`; };
 
+// Album-art seed the way Android/Material You picks one: Celebi-quantize the pixels, then let Score rank the
+// clusters (chroma + hue share), not a plain average (an average of teal/orange/purple art is mud).
 export function averageColor(img) {
   try {
+    // Android's seed (WallpaperColors 112x112 area, Celebi 128, ColorScheme/Score with the chroma filter);
+    // greyscale art has no candidate, so the unfiltered pass returns its own grey. Fitted against 215 Spotify
+    // now-playing colors: 65% same color family, a trained ranker did no better (66%).
+    const { QuantizerCelebi, Score } = window.MCU;
     const c = document.createElement('canvas');
-    c.width = c.height = 16;
-    const g = c.getContext('2d');
-    g.drawImage(img, 0, 0, 16, 16);
-    const d = g.getImageData(0, 0, 16, 16).data;
-    let r = 0, gg = 0, b = 0, n = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
-      if (mx < 30 || mx - mn < 20) continue; // skip very dark / grey pixels
-      r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++;
-    }
-    if (!n) return null;
-    const [R, G, B] = [r / n, gg / n, b / n];
-    const k = 220 / (Math.max(R, G, B) || 1); // normalise brightness
-    return [R, G, B].map((v) => Math.round(Math.min(255, v * k))).join(', ');
+    c.width = c.height = 112;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, 112, 112);
+    const d = g.getImageData(0, 0, 112, 112).data, px = [];
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] === 255) px.push((255 << 24 | d[i] << 16 | d[i + 1] << 8 | d[i + 2]) >>> 0);
+    const q = QuantizerCelebi.quantize(px, 128);
+    const top = Score.score(q, { desired: 1, fallbackColorARGB: 0 })[0] || Score.score(q, { desired: 1, filter: false })[0];
+    const v = top; // raw seed: lifting its tone here would clip chroma before the palette is built
+    return `${v >> 16 & 255}, ${v >> 8 & 255}, ${v & 255}`;
   } catch (_) { return null; }
 }
 export const setAmbient = (rgb) => document.documentElement.style.setProperty('--ambient', (artTint && rgb) || DEFAULT_AMBIENT);
@@ -479,12 +480,14 @@ export const MEDIA_HTML = `
   </div>
   <div class="m-progress"><div class="bar"><div class="fill"></div></div><div class="times"><span class="m-pos">0:00</span><span class="m-dur">0:00</span></div></div>
   <div class="m-controls">
+    <button class="ic sm m-shuffle" aria-label="Shuffle" hidden><svg viewBox="0 0 24 24"><path d="M10.6 9.2 5.4 4 4 5.4l5.2 5.2zM14.5 4l2.0 2-12.5 12.6 1.4 1.4L17.9 7.4l2.1 2.1V4zm.3 9.4-1.4 1.4 3.100 3.100-2.100 2.100H20v-5.500l-2.100 2.100z"/></svg></button>
     <button class="ic" data-media="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9.5 12z"/></svg></button>
     <button class="ic play" data-media="playpause" aria-label="Play/Pause">
       <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
       <svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
     </button>
     <button class="ic" data-media="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l10.5-7z"/></svg></button>
+    <button class="ic sm m-focus" data-media="focus" aria-label="Show player window" hidden><svg viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2zM14 3v2h3.600l-9.800 9.800 1.400 1.400L19 6.400V10h2V3z"/></svg></button>
     <div class="vol">
       <button class="ic sm mute" aria-label="Mute">
         <svg class="i-vol" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zm11.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>

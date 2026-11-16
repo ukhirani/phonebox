@@ -6,7 +6,8 @@ namespace PhoneBox.Agent;
 
 /// <summary>What a Claude Code transcript says about its latest turn.</summary>
 public sealed record TurnInfo(string? LastText, string? Model, long StartedAt, long Tokens,
-    string? Prompt = null, IReadOnlyList<string>? Tools = null, string? Cwd = null, long Context = 0);
+    string? Prompt = null, IReadOnlyList<string>? Tools = null, string? Cwd = null, long Context = 0,
+    string? Ask = null, string? Recap = null);
 
 public static partial class Transcript
 {
@@ -20,7 +21,7 @@ public static partial class Transcript
             // ponytail: last 4 MB only; a turn longer than that reports from its tail
             if (fs.Length > 4 << 20) fs.Seek(-(4 << 20), SeekOrigin.End);
             using var sr = new StreamReader(fs);
-            string? text = null, model = null, prompt = null, cwd = null;
+            string? text = null, model = null, prompt = null, cwd = null, ask = null, recap = null;
             long start = 0, context = 0;
             var tools = new List<string>();
             var usage = new Dictionary<string, long>();
@@ -37,7 +38,7 @@ public static partial class Transcript
                     start = DateTimeOffset.TryParse(Str(r, "timestamp"), out var ts) ? ts.ToUnixTimeMilliseconds() : 0;
                     usage.Clear();
                     tools.Clear();
-                    text = null;
+                    text = ask = recap = null;
                     prompt = PromptText(m);
                 }
                 else if (type == "assistant")
@@ -51,12 +52,20 @@ public static partial class Transcript
                     if (m.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.Array)
                         foreach (var b in c.EnumerateArray())
                             if (Str(b, "type") == "text" && Str(b, "text") is { Length: > 0 } t) text = t;
+                            // the desktop app's next-step box: its recap and question belong on the finish card
+                            else if (Str(b, "type") == "tool_use" && Str(b, "name") == "mcp__ccd_turn__wrap_up" && b.TryGetProperty("input", out var w))
+                            {
+                                recap = Str(w, "recap");
+                                ask = Str(w, "ask") is { Length: > 0 } q && w.TryGetProperty("actions", out var acts) && acts.ValueKind == JsonValueKind.Array
+                                    && acts.EnumerateArray().Select(a => Str(a, "label")).OfType<string>().ToList() is { Count: > 0 } labels
+                                    ? $"{q} ({string.Join(" / ", labels)})" : Str(w, "ask");
+                            }
                             // the desktop app's own bookkeeping tools (task list, wrap-up) are not work
                             else if (Str(b, "type") == "tool_use" && Str(b, "name") is { } tool && !tool.StartsWith("mcp__ccd_"))
                                 tools.Add(ToolLine(tool[(tool.LastIndexOf("__") is var k and >= 0 ? k + 2 : 0)..], b));
                 }
             }
-            return new(text, model, start, usage.Values.Sum(), prompt, tools.TakeLast(8).ToList(), cwd, context);
+            return new(text, model, start, usage.Values.Sum(), prompt, tools.TakeLast(8).ToList(), cwd, context, ask, recap);
         }
         catch (IOException) { return new(null, null, 0, 0); }
     }
@@ -185,6 +194,9 @@ public sealed class ClaudeFinishes(PushStore events, SessionMonitor sessions, Qu
         var cwd = input.TryGetProperty("cwd", out var c) ? c.GetString() ?? "" : "";
         var turn = Transcript.ReadTurn(input.TryGetProperty("transcript_path", out var p) ? p.GetString() : null);
         var (summary, next) = Transcript.Split(turn.LastText);
+        // a "Next for you:" line wins (it is a step only the user can do); else the wrap-up question
+        next ??= ClaudeHook.Clip(turn.Ask, 240);
+        if (string.IsNullOrEmpty(summary)) summary = ClaudeHook.Clip(turn.Recap, 220) ?? "";
         var claude = quotas.Snapshot().FirstOrDefault(q => q.Id == "claude");
         var quota = claude is null ? null : string.Join(" · ", claude.Limits.Take(2).Select(l => $"{l.Label} {l.Percent:0}%"));
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

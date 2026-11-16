@@ -20,4 +20,19 @@ public class ClaudeFinishTests
         Assert.Null(next);
         Assert.Equal(("", (string?)null), Transcript.Split(null));
     }
+
+    [Fact]
+    public void ReadsDesktopWrapUpQuestion()
+    {
+        var path = Path.GetTempFileName();
+        File.WriteAllLines(path, [
+            """{"type":"user","message":{"role":"user","content":"fix colors"}}""",
+            """{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__ccd_turn__wrap_up","input":{"recap":"Colors fixed.","ask":"Check the build?","actions":[{"label":"Installed"},{"label":"Failed"}]}}]}}""",
+        ]);
+        var t = Transcript.ReadTurn(path);
+        File.Delete(path);
+        Assert.Equal("Check the build? (Installed / Failed)", t.Ask);
+        Assert.Equal("Colors fixed.", t.Recap);
+        Assert.Empty(t.Tools!); // bookkeeping, not work
+    }
 }

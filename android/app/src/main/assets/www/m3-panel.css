@@ -223,3 +223,7 @@ body::before { display: none; }
 .page[data-id="home"] .w-volume .pomo-btns { display: none; }
 .w-volume.compact .vb-v { display: grid; place-items: center; height: 40px; font: 600 14px/1 var(--md-font); color: var(--md-on-surface); cursor: pointer; }
 .w-volume.compact .vb-v svg { width: 24px; height: 24px; fill: currentColor; }
+
+/* Home media card: shuffle, prev, play, next, show-window, centered */
+.page[data-id="home"] .w-media .m-controls { justify-content: center; gap: 8px; }
+.m-shuffle.on { color: var(--md-primary); }

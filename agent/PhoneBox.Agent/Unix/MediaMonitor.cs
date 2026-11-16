@@ -353,6 +353,9 @@ public sealed class MediaMonitor(ILogger<MediaMonitor> log) : BackgroundService
         return ok;
     }
 
+    /// <summary>Raising the player window is Windows-only for now.</summary>
+    public bool FocusSource() => false;
+
     public async Task<bool> PauseAsync()
     {
         var snap = _snap;

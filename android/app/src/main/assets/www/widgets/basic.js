@@ -1,6 +1,6 @@
 import { $, API, D, LEVEL_COLOR, LOCALE, MEDIA_HTML, METRICS, Q_STYLE, S_ORDER, ago, api, averageColor, buzz, cfg, chart, color, cssVar, currentProcessesSort, emit, fillIcon, fmtClock, fmtDur, fmtHM, fmtMem, fmtReset, fmtTime, fmtValue, gotoProcesses, gpuMem, gpusOf, h, haptic, hasProcessesPage, hist, hour12, keyButton, levelOf, media, metricText, online, openSheet, paceInfo, pad, prRow, pushView, quotaProviders, r1, registerProcessesSorter, renderStatus, ringSvg, setArtColor, setMediaState, setVolDragging, shortDur, shortGpu, store, tick, toast, volDragging, wxBlock, wxIcon } from '../main.js';
 import { W } from '../registry.js';
-import { invalidateDeckState } from './controls.js';
+import { invalidateDeckState, deckState, deckCommand } from './controls.js';
 
 function bindProcessLink(box, sortTarget) {
   if (!hasProcessesPage()) return;
@@ -126,8 +126,19 @@ W.media = {
         if (res && typeof res === 'object' && 'media' in res) setMediaState(res.media);
         invalidateDeckState();
         emit('tick');
-      } catch (_) {}
+      } catch (_) { if (action === 'focus') toast('Could not find the player window', 'err'); }
     }));
+    // Shuffle: system media session. The focus button is a plain data-media action (/media/focus).
+    const shufBtn = q('.m-shuffle'), focusBtn = q('.m-focus');
+    const player = async () => { const d = await deckState(true); const id = store.get('control-player', ''); return d.media?.find(p => p.id === id) || d.media?.[0]; };
+    shufBtn.addEventListener('click', async () => {
+      haptic();
+      try {
+        const p = await player(); if (!p) return;
+        await deckCommand('media', { id: p.id, op: 'shuffle', value: p.shuffle ? 0 : 1 });
+        shufBtn.classList.toggle('on', !p.shuffle);
+      } catch (_) { toast('Shuffle unavailable', 'err'); }
+    });
     q('.bar').addEventListener('click', async (e) => {
       if (!media || !media.durMs || !media.canSeek) return;
       const r = e.currentTarget.getBoundingClientRect();
@@ -174,6 +185,7 @@ W.media = {
           if (!volDragging) { vol.value = a.volume; paintVol(a.volume); }
         } else q('.vol-val').textContent = 'n/a';
         box.classList.toggle('idle', !m);
+        shufBtn.hidden = focusBtn.hidden = !m;
         if (!m) {
           box.classList.remove('playing');
           q('.m-app-name').textContent = 'Media';

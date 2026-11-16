@@ -8,26 +8,30 @@
   const dark = () => PANEL || matchMedia('(prefers-color-scheme: dark)').matches;
 
   // Palettes come from material-color-utilities (HCT + tonal palettes), bundled in mcu.js.
-  const { Hct, SchemeTonalSpot, SchemeContent, TonalPalette, argbFromRgb, MaterialDynamicColors } = window.MCU;
+  const { Hct, SchemeTonalSpot, SchemeFidelity,argbFromRgb, MaterialDynamicColors } = window.MCU;
   const hex6 = (argb) => '#' + (argb & 0xffffff).toString(16).padStart(6, '0');
 
   function scheme(seed) {
     const src = Hct.fromInt(argbFromRgb(...seed));
-    // the panel is monotone: every surface and text tone comes from the seed's own palettes (like the Claude cards)
+    // Fidelity (Material's content scheme) keeps the art's own chroma in primary and derives a real tertiary;
+    // surfaces carry about half the source chroma so the whole panel reads as the cover, like Spotify's now-playing.
     if (PANEL) {
-      const s = new SchemeContent(src, true, 0), P = s.primaryPalette, S = TonalPalette.fromHueAndChroma(src.hue, Math.min(22, Math.max(4, src.chroma * .3)));
+      // surfaces on the primary palette too (the art's full chroma), at mid tones so the color can pop;
+      // grey art stays grey because its chroma is ~0
+      const s = new SchemeFidelity(src, true, 0), P = s.primaryPalette, T = s.tertiaryPalette, S = P;
       const t = (pal, n) => hex6(pal.tone(n));
       return {
-        '--md-primary': t(P, 85), '--md-on-primary': t(P, 20),
-        '--md-primary-container': t(P, 45), '--md-on-primary-container': t(P, 95),
-        '--md-secondary': t(S, 85), '--md-secondary-container': t(S, 40),
-        '--md-on-secondary-container': t(S, 95),
-        '--md-tertiary': t(S, 85), '--md-tertiary-container': t(P, 45),
-        '--md-on-tertiary-container': t(S, 95),
-        '--md-surface': t(S, 18), '--md-surface-low': t(S, 22), '--md-surface-container': t(S, 26),
-        '--md-surface-high': t(S, 31), '--md-surface-highest': t(S, 36),
-        '--md-on-surface': t(S, 95), '--md-on-surface-variant': t(S, 80),
-        '--md-outline': t(S, 65), '--md-outline-variant': t(S, 40),
+        '--md-primary': t(P, 80), '--md-on-primary': t(P, 20),
+        '--md-primary-container': t(P, 40), '--md-on-primary-container': t(P, 95),
+        '--md-secondary': t(S, 85), '--md-secondary-container': t(S, 52),
+        '--md-on-secondary-container': t(S, 98),
+        '--md-tertiary': t(T, 80), '--md-tertiary-container': t(T, 40),
+        '--md-on-tertiary-container': t(T, 95),
+        // Spotify renders its now-playing background at tone ~33 with the hue's full chroma (measured)
+        '--md-surface': t(S, 33), '--md-surface-low': t(S, 36), '--md-surface-container': t(S, 39),
+        '--md-surface-high': t(S, 42), '--md-surface-highest': t(S, 46),
+        '--md-on-surface': t(S, 98), '--md-on-surface-variant': t(S, 88),
+        '--md-outline': t(S, 72), '--md-outline-variant': t(S, 50),
       };
     }
     const s = new SchemeTonalSpot(src, dark(), 0), m = new MaterialDynamicColors();

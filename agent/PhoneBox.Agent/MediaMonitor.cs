@@ -132,6 +132,9 @@ public sealed class MediaMonitor(ILogger<MediaMonitor> log) : BackgroundService
         return ok;
     }
 
+    /// <summary>Raises the window of the app playing the current media.</summary>
+    public bool FocusSource() => _mgr?.GetCurrentSession() is { } s && WindowFocus.Raise(s.SourceAppUserModelId, _snap?.Title);
+
     public async Task<bool> PauseAsync()
     {
         var s = _mgr?.GetCurrentSession();
