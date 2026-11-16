@@ -203,3 +203,23 @@ body::before { display: none; }
 .ov-map span { font-size: 0; }
 #ptitle { background: var(--md-surface-highest); }
 .q-card { --q: var(--md-primary) !important; }
+
+/* ---------- home: compact sessions (2x2, no summary), quota ring box without name/plan ---------- */
+.page[data-id="home"] .w-sessions .w-head,
+.page[data-id="home"] .q-head { display: none; }
+.page[data-id="home"] .w-sessions .s-list { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
+.page[data-id="home"] .w-sessions .sess:nth-child(n+5) { display: none; }
+.page[data-id="home"] .q-ring:nth-child(n+3) { display: none; }
+.page[data-id="home"] .w-clock { align-items: center; padding-left: 0; text-align: center; }
+.page[data-id="home"] .w-clock .clock { justify-content: center; }
+.page[data-id="home"] .w-clock .date { text-align: center; }
+/* steady colon and session dots (the blink/pulse restarted on every redraw and read as flicker) */
+.clock .colon { animation: none; opacity: 1; align-self: center; }
+.sess.busy .st, .sess.shell .st, .sess.waiting .st { animation: none; }
+/* home: volume is its own full-height strip on the right, not part of the media box */
+.page[data-id="home"] .w-media .vol { display: none; }
+.page[data-id="home"] .w-volume { padding: 12px 6px; }
+.page[data-id="home"] .w-volume .w-title,
+.page[data-id="home"] .w-volume .pomo-btns { display: none; }
+.w-volume.compact .vb-v { display: grid; place-items: center; height: 40px; font: 600 14px/1 var(--md-font); color: var(--md-on-surface); cursor: pointer; }
+.w-volume.compact .vb-v svg { width: 24px; height: 24px; fill: currentColor; }

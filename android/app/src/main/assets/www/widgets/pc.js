@@ -484,13 +484,18 @@ W.volume = {
     box.append(h('div', 'w-title', 'Volume'), h('div', 'vb-row', bar, pct), h('div', 'pomo-btns', mute, down, up));
     let dragging = false, timer = 0, level = 0;
     const vertical = () => box.clientHeight > box.clientWidth * 1.15;
+    const VOL = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zm11.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>';
+    const MUTED = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zm12.6 3 2.2-2.2-1.4-1.4-2.2 2.2-2.2-2.2-1.4 1.4 2.2 2.2-2.2 2.2 1.4 1.4 2.2-2.2 2.2 2.2 1.4-1.4z"/></svg>';
     const paint = (v, muted) => {
       level = v;
+      const compact = box.clientWidth < 120; // narrow strip: speaker icon (tap = mute), the number only while dragging
+      box.classList.toggle('compact', compact);
       box.classList.toggle('vert', vertical());
       fill.style[vertical() ? 'height' : 'width'] = v + '%';
       fill.style[vertical() ? 'width' : 'height'] = '100%';
-      pct.textContent = muted ? 'muted' : v + '%';
       box.classList.toggle('muted', !!muted);
+      if (compact) { if (dragging) pct.textContent = v; else pct.innerHTML = muted ? MUTED : VOL; }
+      else pct.textContent = muted ? 'muted' : v + '%';
     };
     const fromPointer = (e) => {
       if ((!D.state?.audio || D.state.audio.canControl === false)) return;
@@ -503,9 +508,10 @@ W.volume = {
     };
     bar.addEventListener('pointerdown', (e) => { dragging = true; bar.setPointerCapture(e.pointerId); fromPointer(e); });
     bar.addEventListener('pointermove', (e) => { if (dragging) fromPointer(e); });
-    bar.addEventListener('pointerup', () => setTimeout(() => (dragging = false), 400));
+    bar.addEventListener('pointerup', () => setTimeout(() => { dragging = false; paint(level, box.classList.contains('muted')); }, 400));
     const op = (q) => async () => { haptic(); try { const a = await api('/volume?' + q, 'POST'); paint(a.volume, a.muted); } catch (_) {} };
     mute.addEventListener('click', op('op=mute'));
+    pct.addEventListener('click', () => { if (box.classList.contains('compact')) op('op=mute')(); });
     down.addEventListener('click', op('op=down'));
     up.addEventListener('click', op('op=up'));
     return { update() {
